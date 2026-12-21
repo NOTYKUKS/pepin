@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1B1F3B">
+<title>Pépin — L'aventure des nuages</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #12142A; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
+  #pad { position: fixed; inset: 0; pointer-events: none; }
+  .b { position: absolute; bottom: 5vh; width: 15vh; height: 15vh; border-radius: 50%; background: rgba(255,255,255,.16); border: 2px solid rgba(255,255,255,.35); pointer-events: auto; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,.85); font: bold 6vh system-ui, sans-serif; }
+  .b.on { background: rgba(255,200,90,.45); }
+  #bl { left: 4vw; } #br { left: calc(4vw + 18vh); } #bj { right: 5vw; width: 18vh; height: 18vh; }
+  #rot { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; color: #fff; font: 600 20px system-ui; text-align: center; background: #12142A; padding: 30px; }
+  @media (orientation: portrait) and (max-width: 820px) { #rot { display: flex; } }
+</style>
+</head>
+<body>
+<canvas id="c" width="480" height="270"></canvas>
+<div id="pad"><div class="b" id="bl">◀</div><div class="b" id="br">▶</div><div class="b" id="bj">▲</div></div>
+<div id="rot">Tourne ton téléphone en mode paysage pour jouer 🔄</div>
+<script>
+(() => {
+const Q = new URLSearchParams(location.search);
+const STAGE = +(Q.get('stage') || 4);        // 1 prototype · 2 graphismes · 3 niveaux · 4 version finale
+const FILM = Q.has('film');
+const W = 480, H = 270, T = 16;
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+g.imageSmoothingEnabled = false;
+if (STAGE < 4) document.getElementById('pad').style.display = 'none';
+
+// ---------- levels ----------
+// # sol  = brique  ? bloc bonus  o étoile  E grognon  ^ piques  - nuage  F drapeau  P départ
+const LEVELS = [
+ { name: 'Les Prés Verts', sky: ['#7FD3FF', '#C9F0FF'], map: [
+  '                                                                                                                        ',
+  '                                                                                                                        ',
+  '                                                                                                                        ',
+  '                                                                                                                        ',
+  '                                   ooo                                                                                  ',
+  '                    ?      o o o  =====                      o o o                     ooo                              ',
+  '                                                            -------                                                     ',
+  '            o o                                                             ?=?                    o o o               F',
+  '                                                    o                                            =======               #',
+  '  P        =====                        E     ===          E      E            E                               E      ##',
+  '########################  #######  ######### ##########################    ##########  ####################  ##########',
+  '########################  #######  ######### ##########################    ##########  ####################  ##########',
+  '########################^^#######^^#########^##########################^^^^##########^^####################^^##########',
+  '########################################################################################################################',
+  '########################################################################################################################',
+ ]},
+ { name: 'Les Falaises', sky: ['#FFB38A', '#FFE3C2'], map: [
+  '                                                                                                                        ',
+  '                                                                                                                        ',
+  '                                                   o o o                                                                ',
+  '                                                  -------                    ooo                                        ',
+  '                             o o                                            =====                                       ',
+  '                      ?     =====         o                    ?                           o o o                        ',
+  '                                         ===                                    -----     =======                       ',
+  '              o o o                                 E                                                 ?=?=?            F',
+  '             =======              ===           =========                                                              #',
+  '  P                      E              E                     E    E          E                     E          E      ##',
+  '#####################  ########  ####   ####   ####    ###################  ########   #########  ################ ####',
+  '#####################  ########  ####   ####   ####    ###################  ########   #########  ################ ####',
+  '#####################^^########^^####^^^####^^^####^^^^###################^^########^^^#########^^################^####',
+  '########################################################################################################################',
+  '########################################################################################################################',
+ ]},
+ { name: 'Le Ciel Étoilé', sky: ['#2A2F6B', '#6B5FB5'], map: [
+  '                                                                                                                        ',
+  '                                                                                          ooo                           ',
+  '                                    o o o                                                -----                          ',
+  '                                   -------                     ?                                                        ',
+  '                        o o                       ooo                            -----                                  ',
+  '                       -----                     -----                 o o                      o o o                   ',
+  '               ?                       E                    -----     -----                    -------                  ',
+  '                                    =======                                                                  ?=?       F',
+  '          -----          E                         E                           E                                       #',
+  '  P                ===        E            E               E          E                 E           E          E      ##',
+  '################  ######  ########   #########   ###########  ########   ##########   ##########  ######   ############',
+  '################  ######  ########   #########   ###########  ########   ##########   ##########  ######   ############',
+  '################^^######^^########^^^#########^^^###########^^########^^^##########^^^##########^^######^^^############',
+  '########################################################################################################################',
+  '########################################################################################################################',
+ ]},
+];
+
+// ---------- sprites (pixel maps) ----------
+const PAL = { k: '#1B1B2F', o: '#FF8A3D', O: '#FFB46B', d: '#D9622B', w: '#FFFFFF', g: '#4CC35E', G: '#2E8F44', p: '#8E5BD6', P: '#B58CF0', r: '#E8455A', y: '#FFD84D', Y: '#FFF2A8', b: '#3A2A6B', s: '#C7CBE0', S: '#8E93B5' };
+const SPR = {
+ pepin0: ['....gg......', '...gGg......', '....Gkk.....', '..kkoookk...', '.kOOoooook..', 'kOOwwooowwk.', 'kOOwkooowkk.', 'koooooooook.', 'kooodddooook', 'koooooooook.', '.kooooooook.', '..kkkkkkkk..', '..kd....dk..', '..kk....kk..'],
+ pepin1: ['....gg......', '...gGg......', '....Gkk.....', '..kkoookk...', '.kOOoooook..', 'kOOwwooowwk.', 'kOOwkooowkk.', 'koooooooook.', 'kooodddooook', 'koooooooook.', '.kooooooook.', '..kkkkkkkk..', '.kd....kd...', '.kk.....kk..'],
+ pepin2: ['....gg......', '...gGg......', '....Gkk.....', '..kkoookk...', '.kOOoooook..', 'kOOwwooowwk.', 'kOOwkooowkk.', 'koooooooook.', 'kooodddooook', 'koooooooook.', '.kooooooook.', '..kkkkkkkk..', '...kd..dk...', '...kk..kk...'],
+ pepinJ: ['...g..g.....', '....gGg.....', '....Gkk.....', '..kkoookk...', '.kOOoooook..', 'kOOwwooowwk.', 'kOOkwoookwk.', 'koooooooook.', 'kooooooooook', 'kooodddooook', '.kooooooook.', 'kdkkkkkkkkdk', 'kk........kk', '............'],
+ grog0: ['....kkkkkk....', '..kkPPPPPPkk..', '.kPPppppppPPk.', 'kPppkwppwkppPk', 'kpppkkppkkpppk', 'kppprrrrrrpppk', 'kpppkppppkpppk', 'kppppppppppppk', '.kppppppppppk.', '..kkkkkkkkkk..', '..kk......kk..', '..............'],
+ grog1: ['....kkkkkk....', '..kkPPPPPPkk..', '.kPPppppppPPk.', 'kPppkwppwkppPk', 'kpppkkppkkpppk', 'kppprrrrrrpppk', 'kpppkppppkpppk', 'kppppppppppppk', '.kppppppppppk.', '..kkkkkkkkkk..', '...kk....kk...', '..............'],
+ grogS: ['..............', '..............', '..............', '..............', '..............', '....kkkkkk....', '.kkPPPPPPPPkk.', 'kPpkkppppkkpPk', 'kpppppppppppk.', '.kkkkkkkkkkkk.', '..............', '..............'],
+ star0: ['.....k.....', '....kyk....', '....kyk....', 'kkkkyYykkkk', 'kyyyYYYyyyk', '.kyyYYYyyk.', '..kyyyyyk..', '.kyyykyyyk.', '.kyyk.kyyk.', 'kyk.....kyk', 'kk.......kk'],
+ star1: ['....kk.....', '....kyk....', '...kyYk....', '..kyYYyk...', '.kyyYYyyk..', '.kyyYYyyk..', '..kyyyyk...', '..kyykyyk..', '..kyk.kyk..', '..kk...kk..', '...........'],
+};
+const IMG = {};
+function bake(name, rows) {
+  const c = document.createElement('canvas'); c.width = rows[0].length; c.height = rows.length; const x = c.getContext('2d');
+  rows.forEach((r, y) => [...r].forEach((ch, i) => { if (PAL[ch]) { x.fillStyle = PAL[ch]; x.fillRect(i, y, 1, 1); } }));
+  IMG[name] = c;
+}
+for (const k in SPR) bake(k, SPR[k]);
+function flip(name) { const s = IMG[name], c = document.createElement('canvas'); c.width = s.width; c.height = s.height; const x = c.getContext('2d'); x.translate(s.width, 0); x.scale(-1, 1); x.drawImage(s, 0, 0); IMG[name + 'L'] = c; }
+['pepin0', 'pepin1', 'pepin2', 'pepinJ'].forEach(flip);
+// tiles baked once
+function tileCanvas(fn) { const c = document.createElement('canvas'); c.width = T; c.height = T; fn(c.getContext('2d')); return c; }
+const TILE = {
+ grass: tileCanvas(x => { x.fillStyle = '#8A5A3C'; x.fillRect(0, 0, 16, 16); x.fillStyle = '#A56E49'; for (let i = 0; i < 6; i++) x.fillRect((i * 7) % 14, 6 + (i * 5) % 9, 2, 2); x.fillStyle = '#4CC35E'; x.fillRect(0, 0, 16, 5); x.fillStyle = '#2E8F44'; x.fillRect(0, 5, 16, 1); for (let i = 0; i < 16; i += 3) x.fillRect(i, 5, 1, 2); x.fillStyle = '#8BE36E'; x.fillRect(0, 0, 16, 1); }),
+ dirt: tileCanvas(x => { x.fillStyle = '#8A5A3C'; x.fillRect(0, 0, 16, 16); x.fillStyle = '#A56E49'; for (let i = 0; i < 6; i++) x.fillRect((i * 7 + 3) % 14, (i * 5 + 2) % 14, 2, 2); x.fillStyle = '#6E4429'; x.fillRect(9, 11, 2, 2); }),
+ brick: tileCanvas(x => { x.fillStyle = '#C8553D'; x.fillRect(0, 0, 16, 16); x.fillStyle = '#7E2E22'; x.fillRect(0, 7, 16, 1); x.fillRect(0, 15, 16, 1); x.fillRect(7, 0, 1, 7); x.fillRect(3, 8, 1, 7); x.fillRect(12, 8, 1, 7); x.fillStyle = '#E8826B'; x.fillRect(0, 0, 16, 1); }),
+ bonus: tileCanvas(x => { x.fillStyle = '#FFB000'; x.fillRect(0, 0, 16, 16); x.fillStyle = '#B86E00'; x.strokeStyle = '#B86E00'; x.fillRect(0, 15, 16, 1); x.fillRect(15, 0, 1, 16); x.fillStyle = '#FFE08A'; x.fillRect(0, 0, 16, 1); x.fillRect(0, 0, 1, 16); x.fillStyle = '#7A3E00'; x.font = 'bold 12px monospace'; x.fillText('?', 4, 12); }),
+ used: tileCanvas(x => { x.fillStyle = '#9C7A55'; x.fillRect(0, 0, 16, 16); x.fillStyle = '#6E5538'; x.fillRect(0, 15, 16, 1); x.fillRect(15, 0, 1, 16); }),
+ cloud: tileCanvas(x => { x.fillStyle = '#FFFFFF'; x.beginPath(); x.arc(4, 7, 4, 0, 7); x.arc(10, 6, 5, 0, 7); x.arc(14, 8, 3, 0, 7); x.fill(); x.fillStyle = '#DDE8F5'; x.fillRect(1, 9, 15, 2); }),
+ spike: tileCanvas(x => { x.fillStyle = '#C7CBE0'; for (let i = 0; i < 4; i++) { x.beginPath(); x.moveTo(i * 4, 16); x.lineTo(i * 4 + 2, 6); x.lineTo(i * 4 + 4, 16); x.fill(); } x.fillStyle = '#8E93B5'; x.fillRect(0, 15, 16, 1); }),
+};
+
+// ---------- sound ----------
+let AC = null;
+function beep(type) {
+  if (STAGE < 4 || FILM) return;
+  try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+  const o = AC.createOscillator(), v = AC.createGain(), t = AC.currentTime; o.connect(v); v.connect(AC.destination);
+  const S = { jump: ['square', 380, 760, 0.12], star: ['triangle', 880, 1320, 0.12], stomp: ['square', 220, 90, 0.12], hurt: ['sawtooth', 300, 60, 0.35], bonus: ['square', 520, 1040, 0.15], win: ['triangle', 520, 1560, 0.6] }[type];
+  o.type = S[0]; o.frequency.setValueAtTime(S[1], t); o.frequency.exponentialRampToValueAtTime(S[2], t + S[3]);
+  v.gain.setValueAtTime(0.12, t); v.gain.exponentialRampToValueAtTime(0.001, t + S[3]); o.start(t); o.stop(t + S[3] + 0.02);
+}
+
+// ---------- game state ----------
+let lv, map, COLS, ROWS, P, ents, parts, cam, stars, lives, score, state, tick, msgT, inp = { l: 0, r: 0, j: 0 }, jHeld = 0;
+function solidCh(c) { return c === '#' || c === '=' || c === '?' || c === 'u'; }
+function tileAt(cx, cy) { if (cy < 0) return ' '; if (cx < 0 || cx >= COLS || cy >= ROWS) return cx < 0 ? '#' : ' '; return map[cy][cx]; }
+function loadLevel(i) {
+  lv = Math.min(i, (STAGE >= 3 ? LEVELS.length : 1) - 1);
+  const src = LEVELS[lv].map; ROWS = src.length; COLS = src[0].length;
+  map = src.map(r => r.split('')); ents = []; parts = [];
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    const c = map[y][x];
+    if (c === 'P') { P = { x: x * T + 2, y: y * T + 2, vx: 0, vy: 0, w: 11, h: 14, on: false, face: 1, coyote: 0, inv: 0, dead: 0 }; map[y][x] = ' '; }
+    if (c === 'o') { ents.push({ t: 'star', x: x * T + 3, y: y * T + 3, w: 11, h: 11 }); map[y][x] = ' '; }
+    if (c === 'E') { if (STAGE >= 3) ents.push({ t: 'grog', x: x * T + 1, y: y * T + 4, w: 14, h: 12, vx: -0.45, sq: 0 }); map[y][x] = ' '; }
+    if (c === '?' && STAGE < 3) map[y][x] = '=';
+  }
+  cam = 0; tick = 0; msgT = 120;
+}
+function reset() { lives = 3; score = 0; stars = 0; loadLevel(0); state = STAGE >= 4 ? 'title' : 'play'; }
+
+function collide(o, dx, dy) {
+  o.x += dx;
+  let x0 = Math.floor(o.x / T), x1 = Math.floor((o.x + o.w - 1) / T), y0 = Math.floor(o.y / T), y1 = Math.floor((o.y + o.h - 1) / T);
+  for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) if (solidCh(tileAt(cx, cy))) { if (dx > 0) o.x = cx * T - o.w; if (dx < 0) o.x = (cx + 1) * T; o.vx = 0; o.hitX = dx; }
+  const py = o.y; o.y += dy;
+  x0 = Math.floor(o.x / T); x1 = Math.floor((o.x + o.w - 1) / T); y0 = Math.floor(o.y / T); y1 = Math.floor((o.y + o.h - 1) / T);
+  o.on = false;
+  for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+    const ch = tileAt(cx, cy);
+    const oneway = ch === '-' && dy > 0 && py + o.h <= cy * T + 1;
+    if (solidCh(ch) || oneway) {
+      if (dy > 0) { o.y = cy * T - o.h; o.on = true; }
+      else if (dy < 0 && !oneway) { o.y = (cy + 1) * T; if (o === P) headBump(cx, cy); }
+      o.vy = 0;
+    }
+  }
+}
+function headBump(cx, cy) {
+  if (map[cy][cx] === '?') { map[cy][cx] = 'u'; score += 50; stars++; parts.push({ t: 'pop', x: cx * T + 3, y: cy * T - 12, vy: -2.2, life: 40 }); beep('bonus'); }
+}
+function hurt() {
+  if (P.inv > 0 || P.dead) return;
+  lives--; beep('hurt');
+  if (lives <= 0) { P.dead = 1; P.vy = -5; state = 'over'; msgT = 0; return; }
+  P.inv = 120; P.vy = -4;
+}
+function step() {
+  tick++;
+  if (state !== 'play') { if (state === 'over' || state === 'win') { msgT++; P.vy += 0.3; P.y += P.vy; } return; }
+  // input → physics
+  const acc = P.on ? 0.32 : 0.22, max = 2.1;
+  if (inp.l && !inp.r) { P.vx = Math.max(-max, P.vx - acc); P.face = -1; }
+  else if (inp.r && !inp.l) { P.vx = Math.min(max, P.vx + acc); P.face = 1; }
+  else P.vx *= P.on ? 0.72 : 0.95;
+  if (Math.abs(P.vx) < 0.05) P.vx = 0;
+  P.coyote = P.on ? 6 : Math.max(0, P.coyote - 1);
+  if (inp.j && !jHeld && P.coyote > 0) { P.vy = -5.6; P.coyote = 0; beep('jump'); }
+  if (!inp.j && P.vy < -2) P.vy = -2;           // saut variable
+  jHeld = inp.j;
+  P.vy = Math.min(6, P.vy + 0.3);
+  P.hitX = 0; collide(P, P.vx, 0); collide(P, 0, P.vy);
+  if (P.inv > 0) P.inv--;
+  // pièges et chute
+  const fx = Math.floor((P.x + P.w / 2) / T), fy = Math.floor((P.y + P.h - 2) / T);
+  if (tileAt(fx, fy) === '^') hurt();
+  if (P.y > ROWS * T) { if (lives > 1) { lives--; beep('hurt'); respawn(); } else { lives = 0; state = 'over'; msgT = 0; } }
+  // entités
+  for (const e of ents) {
+    if (e.dead) continue;
+    if (e.t === 'grog') {
+      if (e.sq) { e.sq--; if (!e.sq) e.dead = 1; continue; }
+      const ahead = Math.floor((e.vx > 0 ? e.x + e.w + 1 : e.x - 1) / T), feet = Math.floor((e.y + e.h + 2) / T), mid = Math.floor((e.y + 6) / T);
+      if (solidCh(tileAt(ahead, mid)) || !solidCh(tileAt(ahead, feet)) && tileAt(ahead, feet) !== '-') e.vx = -e.vx;
+      e.x += e.vx;
+    }
+    if (P.x < e.x + e.w && P.x + P.w > e.x && P.y < e.y + e.h && P.y + P.h > e.y) {
+      if (e.t === 'star') { e.dead = 1; stars++; score += 10; beep('star'); parts.push({ t: 'spark', x: e.x + 5, y: e.y + 5, life: 16 }); }
+      if (e.t === 'grog') { if (P.vy > 0 && P.y + P.h - e.y < 9) { e.sq = 30; P.vy = inp.j ? -5.4 : -3.6; score += 100; beep('stomp'); parts.push({ t: 'txt', s: '+100', x: e.x, y: e.y - 6, life: 40 }); } else hurt(); }
+    }
+  }
+  // drapeau
+  const flag = Math.floor((P.x + P.w) / T); if (tileAt(flag, Math.floor((P.y + 4) / T)) === 'F' || map.some((r, y) => r[flag] === 'F' && Math.abs(y * T - P.y) < 120)) { state = 'win'; msgT = 0; beep('win'); score += 500; P.vy = -3; }
+  for (const p of parts) { p.life--; if (p.vy) { p.y += p.vy; p.vy += 0.15; } if (p.t === 'txt') p.y -= 0.4; }
+  parts = parts.filter(p => p.life > 0);
+  cam += (Math.max(0, Math.min(COLS * T - W, P.x - W * 0.4)) - cam) * 0.12;
+}
+function respawn() { const src = LEVELS[lv].map; for (let y = 0; y < ROWS; y++) { const x = src[y].indexOf('P'); if (x >= 0) { P.x = x * T + 2; P.y = y * T + 2; } } P.vx = P.vy = 0; P.inv = 90; cam = 0; }
+
+// ---------- drawing ----------
+function rect(x, y, w, h, c) { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); }
+function txt(s, x, y, size, col, align = 'center') { g.font = `bold ${size}px "Courier New", monospace`; g.textAlign = align; g.fillStyle = '#1B1B2F'; g.fillText(s, x + 1, y + 1); g.fillText(s, x + 2, y + 2); g.fillStyle = col; g.fillText(s, x, y); }
+function drawBG() {
+  if (STAGE < 2) { rect(0, 0, W, H, '#BFE6FF'); return; }
+  const sky = LEVELS[lv].sky, gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, sky[0]); gr.addColorStop(1, sky[1]); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  if (lv === 2) for (let i = 0; i < 40; i++) rect((i * 97 - cam * 0.05) % W, (i * 53) % 150, 1, 1, '#FFF8C8');
+  // far hills
+  g.fillStyle = lv === 1 ? '#F09A70' : lv === 2 ? '#3B3F86' : '#9BDB8F';
+  for (let i = -1; i < 7; i++) { const x = i * 120 - (cam * 0.2) % 120; g.beginPath(); g.arc(x + 60, 230, 80, Math.PI, 0); g.fill(); }
+  g.fillStyle = lv === 1 ? '#E07A55' : lv === 2 ? '#4B4F9E' : '#6FC56A';
+  for (let i = -1; i < 9; i++) { const x = i * 90 - (cam * 0.4) % 90; g.beginPath(); g.arc(x + 45, 250, 55, Math.PI, 0); g.fill(); }
+  // clouds
+  g.fillStyle = 'rgba(255,255,255,.85)';
+  for (let i = 0; i < 6; i++) { const x = ((i * 140 - cam * 0.3 + tick * 0.1) % (W + 160) + W + 160) % (W + 160) - 80, y = 30 + (i * 37) % 70; g.beginPath(); g.arc(x, y, 12, 0, 7); g.arc(x + 14, y - 5, 15, 0, 7); g.arc(x + 30, y, 11, 0, 7); g.fill(); }
+}
+function drawMap() {
+  const c0 = Math.floor(cam / T), c1 = c0 + Math.ceil(W / T) + 1;
+  for (let y = 0; y < ROWS; y++) for (let x = c0; x <= c1; x++) {
+    const ch = tileAt(x, y); if (ch === ' ') continue; const px = x * T - Math.round(cam), py = y * T;
+    if (STAGE < 2) { const col = { '#': '#6B8E5A', '=': '#A0522D', '?': '#E0A000', u: '#A08060', '-': '#E8F0FF', '^': '#888', F: '#333' }[ch]; if (col) rect(px, py, T, T, col); continue; }
+    if (ch === '#') g.drawImage(tileAt(x, y - 1) === '#' ? TILE.dirt : TILE.grass, px, py);
+    else if (ch === '=') g.drawImage(TILE.brick, px, py);
+    else if (ch === '?') g.drawImage(TILE.bonus, px, py + (Math.sin(tick / 10 + x) > 0.9 ? -1 : 0));
+    else if (ch === 'u') g.drawImage(TILE.used, px, py);
+    else if (ch === '-') g.drawImage(TILE.cloud, px, py);
+    else if (ch === '^') g.drawImage(TILE.spike, px, py);
+    else if (ch === 'F') { rect(px + 7, py - 96, 2, 112, '#F4F4F4'); rect(px + 6, py - 100, 4, 4, '#FFD84D'); const wave = Math.sin(tick / 8) * 2; g.fillStyle = '#E8455A'; g.beginPath(); g.moveTo(px + 9, py - 94); g.lineTo(px + 34, py - 86 + wave); g.lineTo(px + 9, py - 76); g.fill(); }
+  }
+}
+function drawEnts() {
+  for (const e of ents) {
+    if (e.dead) continue; const x = Math.round(e.x - cam), y = Math.round(e.y);
+    if (STAGE < 2) { rect(x, y, e.w, e.h, e.t === 'star' ? '#FFD000' : '#9050D0'); continue; }
+    if (e.t === 'star') g.drawImage(IMG[(tick >> 3) % 4 === 3 ? 'star1' : 'star0'], x, y + Math.round(Math.sin(tick / 12 + e.x) * 1.5));
+    if (e.t === 'grog') g.drawImage(IMG[e.sq ? 'grogS' : (tick >> 4) % 2 ? 'grog1' : 'grog0'], x, y);
+  }
+  for (const p of parts) {
+    const x = Math.round(p.x - cam);
+    if (p.t === 'pop') g.drawImage(IMG.star0, x, Math.round(p.y));
+    if (p.t === 'spark') { g.fillStyle = '#FFF2A8'; const r = 16 - p.life; for (let a = 0; a < 6; a++) g.fillRect(x + Math.cos(a) * r, p.y + Math.sin(a) * r, 2, 2); }
+    if (p.t === 'txt') txt(p.s, x + 7, p.y, 8, '#FFFFFF');
+  }
+}
+function drawPlayer() {
+  if (P.inv > 0 && (P.inv >> 2) % 2 && state === 'play') return;
+  const x = Math.round(P.x - cam) - 1, y = Math.round(P.y);
+  if (STAGE < 2) { rect(x + 1, y, P.w, P.h, '#FF6A00'); return; }
+  let f = 'pepin0'; if (!P.on) f = 'pepinJ'; else if (Math.abs(P.vx) > 0.3) f = ['pepin1', 'pepin0', 'pepin2', 'pepin0'][(tick >> 3) % 4];
+  g.drawImage(IMG[f + (P.face < 0 ? 'L' : '')], x, y);
+}
+function drawHUD() {
+  if (STAGE < 3) return;
+  rect(0, 0, W, 22, 'rgba(18,20,42,.45)');
+  g.drawImage(IMG.star0, 8, 6); txt('× ' + stars, 24, 15, 10, '#FFF2A8', 'left');
+  txt('SCORE ' + String(score).padStart(5, '0'), W / 2, 15, 10, '#FFFFFF');
+  for (let i = 0; i < 3; i++) { g.fillStyle = i < lives ? '#E8455A' : 'rgba(255,255,255,.25)'; const x = W - 20 - i * 16; g.beginPath(); g.arc(x - 3, 10, 3.5, 0, 7); g.arc(x + 3, 10, 3.5, 0, 7); g.moveTo(x - 6.5, 11); g.lineTo(x, 17); g.lineTo(x + 6.5, 11); g.fill(); }
+  if (msgT > 0 && state === 'play') { msgT--; txt('NIVEAU ' + (lv + 1) + ' : ' + LEVELS[lv].name.toUpperCase(), W / 2, 70, 14, '#FFFFFF'); }
+}
+function drawScreens() {
+  if (state === 'title') {
+    rect(0, 0, W, H, 'rgba(18,20,42,.55)');
+    txt('PÉPIN', W / 2, 92, 44, '#FFB46B'); txt("L'AVENTURE DES NUAGES", W / 2, 118, 14, '#FFFFFF');
+    g.drawImage(IMG.pepin0, W / 2 - 18, 132, 36, 42);
+    if ((tick >> 5) % 2 === 0) txt('TOUCHE  ▲  POUR JOUER', W / 2, 210, 12, '#FFF2A8');
+    txt('◀ ▶ pour courir · ▲ pour sauter', W / 2, 236, 9, '#C9D2FF');
+  }
+  if (state === 'win') {
+    rect(0, 0, W, H, 'rgba(18,20,42,' + Math.min(0.6, msgT / 60) + ')');
+    const last = lv === (STAGE >= 3 ? LEVELS.length : 1) - 1;
+    txt(last ? 'TU AS GAGNÉ !' : 'NIVEAU TERMINÉ !', W / 2, 110, 26, '#FFD84D');
+    txt('SCORE ' + score + '   ·   ★ ' + stars, W / 2, 140, 12, '#FFFFFF');
+    if (msgT > 60) txt(last ? 'TOUCHE ▲ POUR REJOUER' : 'TOUCHE ▲ POUR CONTINUER', W / 2, 185, 11, '#FFF2A8');
+  }
+  if (state === 'over') { rect(0, 0, W, H, 'rgba(18,20,42,' + Math.min(0.65, msgT / 60) + ')'); txt('PERDU !', W / 2, 115, 30, '#E8455A'); if (msgT > 50) txt('TOUCHE ▲ POUR RÉESSAYER', W / 2, 160, 11, '#FFF2A8'); }
+}
+function render() { drawBG(); const OY = H - ROWS * T; g.save(); g.translate(0, OY); drawMap(); drawEnts(); drawPlayer(); g.restore(); drawHUD(); drawScreens(); }
+function advance() {
+  if (state === 'title') { state = 'play'; return; }
+  if (state === 'win' && msgT > 60) { const last = lv === (STAGE >= 3 ? LEVELS.length : 1) - 1; if (last) reset(), state = 'play'; else { loadLevel(lv + 1); state = 'play'; } }
+  if (state === 'over' && msgT > 50) { reset(); state = 'play'; }
+}
+
+// ---------- input ----------
+const K = {};
+addEventListener('keydown', e => { K[e.key] = 1; if (['ArrowUp', ' ', 'z', 'w'].includes(e.key)) advance(); if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault(); });
+addEventListener('keyup', e => { K[e.key] = 0; });
+const touch = { l: 0, r: 0, j: 0 };
+for (const [id, k] of [['bl', 'l'], ['br', 'r'], ['bj', 'j']]) {
+  const el = document.getElementById(id);
+  const on = e => { e.preventDefault(); touch[k] = 1; el.classList.add('on'); if (k === 'j') advance(); };
+  const off = e => { e.preventDefault(); touch[k] = 0; el.classList.remove('on'); };
+  el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off);
+}
+cv.addEventListener('pointerdown', () => { if (state !== 'play') advance(); });
+function readInput() { inp = { l: K.ArrowLeft || K.q || K.a || touch.l ? 1 : 0, r: K.ArrowRight || K.d || touch.r ? 1 : 0, j: K.ArrowUp || K[' '] || K.z || K.w || touch.j ? 1 : 0 }; }
+
+// ---------- autopilot (used to film the demo) ----------
+function autopilot() {
+  const r = { l: 0, r: 1, j: 0 };
+  const fx = P.x + P.w, cy = Math.floor((P.y + P.h - 1) / T);
+  const look = (dx) => Math.floor((fx + dx) / T);
+  const gapAhead = [1, 6].some(d => { const c = look(d); return !solidCh(tileAt(c, cy + 1)) && tileAt(c, cy + 1) !== '-'; });
+  const danger = [1, 6].some(d => tileAt(look(d), cy + 1) === '^' || tileAt(look(d), cy) === '^');
+  const wall = solidCh(tileAt(look(4), cy)) || solidCh(tileAt(look(4), cy - 1));
+  const enemy = ents.some(e => e.t === 'grog' && !e.dead && !e.sq && e.x - fx < 34 && e.x - fx > -4 && Math.abs(e.y - P.y) < 20);
+  if (P.on && (gapAhead || danger || wall || enemy)) r.j = 1;
+  if (!P.on && P.vy < 0) r.j = 1;                       // saut long
+  if (!P.on && P.vy > 0) { const below = ents.find(e => e.t === 'grog' && !e.dead && !e.sq && Math.abs(e.x - P.x) < 20 && e.y > P.y); if (below) r.j = 1; }
+  if (r.j && jHeld && P.on) r.j = 0;                    // relâcher pour pouvoir resauter
+  return r;
+}
+
+// ---------- loop ----------
+function resize() {
+  const s = Math.min(innerWidth / W, innerHeight / H); cv.style.width = Math.floor(W * s) + 'px'; cv.style.height = Math.floor(H * s) + 'px';
+}
+addEventListener('resize', resize); resize();
+reset();
+window.game = { step, render, advance, reset, autopilot, setInput: (i) => { inp = i; }, get s() { return { state, lv, P, score, stars, lives, tick, cam }; } };
+if (!FILM) {
+  let last = performance.now(), accT = 0;
+  const loop = now => { accT += Math.min(0.1, (now - last) / 1000); last = now; while (accT >= 1 / 60) { readInput(); step(); accT -= 1 / 60; } render(); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+} else render();
+})();
+</script>
+</body>
+</html>
